@@ -1,5 +1,5 @@
 """
-Graph Attention Engine (GAE) v0.8.0
+Graph Attention Engine (GAE) v0.9.0
 Public API surface.
 
 Core scoring:
@@ -52,7 +52,7 @@ For MCP integration, see gae.integrations.mcp.
 
 from __future__ import annotations
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 
 # ── Core Scoring ─────────────────────────────────────────────────────
 from gae.dk_estimator import DKEstimator, CoordinateDescentEstimator
@@ -96,6 +96,7 @@ from gae.profile_scorer import (
     KernelType,
     build_profile_scorer,
 )
+from gae.glvq_scorer import GLVQScorer, build_glvq_scorer, build_hybrid_scorer
 from gae.agentevolver import AgentEvolver, ComparisonMode, EvaluationResult
 from gae.state import InMemoryStateBackend, StateBackend, VersionConflictError
 
@@ -260,6 +261,9 @@ __all__ = [
     "ScoringResult",
     "KernelType",
     "build_profile_scorer",
+    "GLVQScorer",
+    "build_glvq_scorer",
+    "build_hybrid_scorer",
     "AgentEvolver",
     "ComparisonMode",
     "EvaluationResult",
