@@ -242,6 +242,87 @@ class GLVQScorer:
             return self._result_update(category_index, action_index, positive_norm, 0.0, "applied")
         return self._result_update(category_index, action_index, negative_norm, positive_norm, "applied")
 
+    def update_preference(
+        self,
+        f: np.ndarray,
+        category_index: int,
+        winner_action_index: int,
+        loser_action_index: int,
+        margin: float = 1.0,
+        eta_pref: float = 0.005,
+    ) -> Dict[str, Any]:
+        """Apply a Bradley-Terry geometry-only preference update.
+
+        This method moves the closest winner prototype toward the factor
+        vector and the closest loser prototype away from it. It records no
+        decision or verification, so it cannot provide gate evidence.
+        """
+        vector = self._validate_input(f, category_index)
+        if not 0 <= winner_action_index < self.n_actions:
+            raise ValueError(f"winner_action_index {winner_action_index} out of range")
+        if not 0 <= loser_action_index < self.n_actions:
+            raise ValueError(f"loser_action_index {loser_action_index} out of range")
+        if winner_action_index == loser_action_index:
+            raise ValueError("winner_action_index and loser_action_index must differ")
+        if not np.isfinite(margin) or not 0.0 <= margin <= 1.0:
+            raise ValueError("margin must be finite and in [0, 1]")
+        if not np.isfinite(eta_pref) or eta_pref <= 0.0:
+            raise ValueError("eta_pref must be finite and positive")
+
+        if self._frozen:
+            return {
+                "weight": 0.0, "winner_displacement": 0.0,
+                "loser_displacement": 0.0, "sigma_bt": 0.0,
+                "delta_d": 0.0, "skipped": True, "skip_reason": "frozen",
+            }
+        if self._paused_by_conservation:
+            return {
+                "weight": 0.0, "winner_displacement": 0.0,
+                "loser_displacement": 0.0, "sigma_bt": 0.0,
+                "delta_d": 0.0, "skipped": True, "skip_reason": "paused",
+            }
+
+        winner_distances = np.sum(
+            (self.prototypes[category_index, winner_action_index] - vector) ** 2,
+            axis=1,
+        )
+        loser_distances = np.sum(
+            (self.prototypes[category_index, loser_action_index] - vector) ** 2,
+            axis=1,
+        )
+        winner_proto = int(np.argmin(winner_distances))
+        loser_proto = int(np.argmin(loser_distances))
+        winner = self.prototypes[category_index, winner_action_index, winner_proto].copy()
+        loser = self.prototypes[category_index, loser_action_index, loser_proto].copy()
+        d_winner_sq = float(winner_distances[winner_proto])
+        d_loser_sq = float(loser_distances[loser_proto])
+        delta_d = d_loser_sq - d_winner_sq
+        sigmoid_argument = float(np.clip(delta_d / self.tau, -500.0, 500.0))
+        sigma_bt = float(1.0 / (1.0 + np.exp(-sigmoid_argument)))
+        weight = float(max(0.0, (1.0 + margin) / 2.0 - sigma_bt))
+        if weight == 0.0:
+            return {
+                "weight": weight, "winner_displacement": 0.0,
+                "loser_displacement": 0.0, "sigma_bt": sigma_bt,
+                "delta_d": delta_d, "skipped": True,
+                "skip_reason": "preference_satisfied",
+            }
+
+        scale = float(eta_pref * weight * (2.0 / self.tau))
+        winner_updated = np.clip(winner + scale * (vector - winner), 0.0, 1.0)
+        loser_updated = np.clip(loser - scale * (vector - loser), 0.0, 1.0)
+        self.prototypes[category_index, winner_action_index, winner_proto] = winner_updated
+        self.prototypes[category_index, loser_action_index, loser_proto] = loser_updated
+        return {
+            "weight": weight,
+            "winner_displacement": float(np.linalg.norm(winner_updated - winner)),
+            "loser_displacement": float(np.linalg.norm(loser_updated - loser)),
+            "sigma_bt": sigma_bt,
+            "delta_d": delta_d,
+            "skipped": False,
+            "skip_reason": None,
+        }
+
     def _result_update(
         self, category_index: int, action_index: int, delta: float, gt_delta: float,
         outcome: str,
