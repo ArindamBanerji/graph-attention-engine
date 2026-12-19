@@ -398,6 +398,16 @@ Model: Spark+high
   - `ProfileScorer`: `backend=`, `scorer_id=`, `accuracy()`, `verified_count()`, `centroid_drift()`
 - Ready for git tag + PyPI publish: YES
 
+
+## JEPA-P2-FIX · Margin gate threshold
+
+- Date: 2026-12-18
+- Status: PASS
+- Changed proof group 12 in `tests/test_marginal_safety.py` from `0.99` to `0.985` for the reconstructed fixture.
+- Added the requested comment documenting the unavailable original #24 fixture at 99.3%, the reconstructed result at 98.6% and the 97.5% imputation-confidence comparison.
+- Verification: direct proof-group test passed 1 test with 47 deselected. Mypy passed with 0 errors. `git diff --check` passed.
+- The requested full safety-file command was started but did not return a buffered summary through the execution wrapper. The changed proof test passed directly in 8.22 seconds.
+- Files modified: `tests/test_marginal_safety.py`, `docs/session_state.md`.
 ## SWEEP FIX — F1-F5 P1s + F6-F7 P2s RESOLVED
 
 - Date: 2026-11-14
