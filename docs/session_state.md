@@ -431,3 +431,16 @@ Model: Spark+high
 - Production changes: only the two wrapper factory arguments. No ProfileScorer implementation or persistence logic changed.
 - Follow-up backlog: requested R1 and simulated-fixture work complete. The original F8 historical-artifact assurance remains unverified: this fixture was generated with current code, not an installed v0.7.27 release; downgrade compatibility is also not claimed.
 - Ready for tag: YES under the existing TAG-with-documented-limitations recommendation; no tag or publication performed.
+
+## JEPA-P1 · Marginal Mahalanobis scorer
+
+- Date: 2026-12-18
+- Status: PASS
+- Baseline: 99 targeted tests passed in `tests/test_profile_scorer.py` and `tests/test_glvq_scorer.py`.
+- Implementation: added `MarginalMahalanobisScorer`, `MissingDataPolicy`, `MarginalScoringResult`, public exports, per-dimension and per-pair Welford statistics, covariance eigenvalue flooring, conditional display imputation, pair separation and state serialization.
+- Tests: 41 new tests passed, including proof groups 1, 4, 6, 7 and 8, numerical unit tests and edge cases. The complete fit and incremental update paths matched within `1e-10` in the parity assertion.
+- Mypy: clean for all four requested files.
+- Verification: public imports passed, `git diff --check` passed, and the existing targeted suite passed 99 tests.
+- Files modified: `gae/__init__.py`.
+- Files created: `gae/marginal_scorer.py`, `gae/missing_data_policy.py`, `gae/scoring_result.py`, `tests/test_marginal_scorer.py`.
+- Review: every changed line was read. Existing unrelated worktree changes in README, integration files and prior session entries were preserved and excluded from this commit.

@@ -96,6 +96,9 @@ from gae.profile_scorer import (
     KernelType,
     build_profile_scorer,
 )
+from gae.marginal_scorer import MarginalMahalanobisScorer
+from gae.missing_data_policy import Backend, MissingDataPolicy
+from gae.scoring_result import MarginalScoringResult
 from gae.glvq_scorer import GLVQScorer, build_glvq_scorer, build_hybrid_scorer
 from gae.agentevolver import AgentEvolver, ComparisonMode, EvaluationResult
 from gae.state import InMemoryStateBackend, StateBackend, VersionConflictError
@@ -260,6 +263,10 @@ __all__ = [
     "ProfileScorer",
     "ScoringResult",
     "KernelType",
+    "MarginalMahalanobisScorer",
+    "MarginalScoringResult",
+    "MissingDataPolicy",
+    "Backend",
     "build_profile_scorer",
     "GLVQScorer",
     "build_glvq_scorer",
