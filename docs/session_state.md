@@ -444,3 +444,41 @@ Model: Spark+high
 - Files modified: `gae/__init__.py`.
 - Files created: `gae/marginal_scorer.py`, `gae/missing_data_policy.py`, `gae/scoring_result.py`, `tests/test_marginal_scorer.py`.
 - Review: every changed line was read. Existing unrelated worktree changes in README, integration files and prior session entries were preserved and excluded from this commit.
+
+## JEPA-P2 · Shadow qualification, sticky reversion and release gate
+
+- Date: 2026-12-18. Status: **HOLD** for release. Implementation commit: `a380bac` on `v5.0-dev`. Verified P1 commit `14e4aad`. The pre-change scorer baseline passed 140 tests.
+- Groups 9–11 passed. Both backends use the P1 scorer and the same complete fit rows. Selection and confirmation use separate chronological blocks; abstentions count as misses. Class Wilson bounds, macro recall, sticky reversion, single-use receipt credit and decision-time separation weights are covered.
+- Located the v8 and v9 experiment masters in JM's `docs/design`. Sections 9–10 reference `jepa_fable_priority.py` and `fable_round2/verify{,2,3}.py`. The local projects, Downloads and Drive search yielded the descriptions and rounded tables only. Those tables do not identify the original RNG draws, all calibration parameters, or the raw paired outcomes.
+- Groups 2, 3 and 5 passed on the frozen reconstruction in `tests/test_marginal_safety.py`. It uses seeds 0–19, 1,000 complete training rows, 1,000 separate evaluation rows, ten factors, three missing, and the group sizes and noise structure documented in the experiment masters. Five centroid permutations include the three named v9 configurations. The reconstructed Gaussian mean differences in percentage points were +5.81000 accuracy, +8.09999 macro, +5.58169 discharge, +13.69841 monitor and +5.01987 escalation. RD-1 accuracy improved +6.71000 pp and escalation improved +5.98715 pp. These are new paired results. The historical RD-1 table rounds both escalation recalls to 89%, so the direction of its unrounded difference remains unknown.
+- Group 12 **failed**. At 80% coverage the reconstructed fixture retained 16,000 decisions across 20 seeds. Of these, 15,777 were correct (98.60625%, target ≥99%). The target, generator and chronological evaluation were retained. Historical numerical replication requires the original experiment bundle.
+- Final focused results: P2 47 passed and 1 failed across 40 new test functions (48 collected cases); P1 41 passed. Full GAE suite: 1,614 passed, 1 skipped, 1 failed. The sole failure was `test_margin_coverage_99_at_80`. The same failure reproduced on the final complete run. Mypy was clean for both new modules, the tests and the export module. Staged and working-tree whitespace checks passed.
+- Release availability: PyPI already contains 0.11.0; 0.11.1 was available at verification. The origin tag lookup returned no tags matching either version. JM currently pins 0.8.0. Its dependency files were read only. The repository publishes through a published GitHub release; no tag, upload or release was created.
+- Built the local 0.11.1 candidate with `python -m build` from the PyPI-digest-verified 0.11.0 sdist (SHA-256 `ef3c795d197d54567ed7e60e3be7f95449d1b5e8819b482e3c6f84d38db9208a`) overlaid with the P1/P2 production modules, public exports, distribution metadata and marginal tests. This preserves the shipped SDK namespace absent from the tracked P1 tree and excludes unrelated local SDK edits. The wheel preserves every published package file, changes only the existing public export module, and adds the five P1/P2 modules. Verified the added module and export bytes against the implementation index.
+- Artifact: `dist/graph_attention_engine-0.11.1-py3-none-any.whl`, SHA-256 `83b4ccbe8e1c31bdbb025e4e4f3f16179840c866cfe6b1af7f71dcfedc8fafba`. Source archive: `dist/graph_attention_engine-0.11.1.tar.gz`, SHA-256 `9e457d1461354b5042458f58d1881296aaea908791ce2e05368c2550e2dac840`. Force-reinstalled the wheel with NumPy 2.4.6 in a dedicated venv and ran isolated imports, fit, partial score and imputation outside the source tree.
+- Reviewed every changed line. Added `gae/shadow_evaluator.py`, `gae/safety_contract.py` and `tests/test_marginal_safety.py`. Updated `gae/__init__.py`, `pyproject.toml` and this log. No migrations. Existing unrelated changes remain outside the commits.
+
+Paired differences below are Gaussian λ=0 minus identity skip in percentage points on the reconstructed fixtures. The tests print full-precision values with `pytest -rP`.
+
+| Seed | Gaussian acc | Macro | Discharge | Monitor | Escalate | RD-1 acc | Macro | Discharge | Monitor | Escalate |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 3.10000 | 9.61992 | 1.87416 | 22.85714 | 4.12844 | 3.00000 | 9.57529 | 1.74029 | 22.85714 | 4.12844 |
+| 1 | 5.70000 | 8.88106 | 4.77454 | 14.28571 | 7.58294 | 6.10000 | 6.78846 | 5.17241 | 5.71429 | 9.47867 |
+| 2 | 7.40000 | 8.82743 | 7.56757 | 13.33333 | 5.58140 | 8.50000 | 9.98289 | 8.24324 | 13.33333 | 8.37209 |
+| 3 | 6.90000 | 12.07341 | 6.20690 | 23.68421 | 6.32911 | 7.10000 | 10.95547 | 7.17241 | 21.05263 | 4.64135 |
+| 4 | 6.00000 | 10.13065 | 4.50820 | 17.07317 | 8.81057 | 6.90000 | 9.87432 | 5.73770 | 14.63415 | 9.25110 |
+| 5 | 5.20000 | 8.94667 | 4.40000 | 17.02128 | 5.41872 | 6.00000 | 8.57147 | 5.06667 | 12.76596 | 7.88177 |
+| 6 | 2.90000 | 6.83223 | 1.91518 | 14.63415 | 3.94737 | 3.10000 | 4.21881 | 3.14637 | 7.31707 | 2.19298 |
+| 7 | 5.40000 | 3.46823 | 6.96721 | 2.56410 | 0.87336 | 6.50000 | 7.09679 | 7.10383 | 10.25641 | 3.93013 |
+| 8 | 9.30000 | 13.00313 | 9.91848 | 25.00000 | 4.09091 | 11.10000 | 13.06242 | 11.00543 | 18.18182 | 10.00000 |
+| 9 | 6.80000 | 8.11881 | 7.38786 | 13.95349 | 3.01508 | 7.70000 | 10.35756 | 7.25594 | 16.27907 | 7.53769 |
+| 10 | 5.30000 | 9.26457 | 3.48675 | 15.68627 | 8.62069 | 6.60000 | 11.18034 | 4.88145 | 19.60784 | 9.05172 |
+| 11 | 6.70000 | 9.22541 | 6.46030 | 15.55556 | 5.66038 | 6.80000 | 10.21255 | 6.86406 | 20.00000 | 3.77358 |
+| 12 | 5.90000 | 7.46796 | 5.63758 | 11.32075 | 5.44554 | 7.00000 | 6.56839 | 7.11409 | 5.66038 | 6.93069 |
+| 13 | 6.20000 | 7.16942 | 7.40242 | 13.63636 | 0.46948 | 8.00000 | 7.04098 | 10.22880 | 11.36364 | -0.46948 |
+| 14 | 4.90000 | 5.62640 | 4.33018 | 5.88235 | 6.66667 | 6.10000 | 8.82887 | 5.14208 | 13.72549 | 7.61905 |
+| 15 | 6.70000 | 9.65944 | 6.52778 | 17.64706 | 4.80349 | 7.30000 | 11.25108 | 6.94444 | 21.56863 | 5.24017 |
+| 16 | 7.00000 | 8.60034 | 8.34455 | 16.12903 | 1.32743 | 6.80000 | 7.17232 | 8.61373 | 12.90323 | 0.00000 |
+| 17 | 8.50000 | 9.54443 | 8.75332 | 12.90323 | 6.97674 | 9.70000 | 9.15470 | 10.34483 | 9.67742 | 7.44186 |
+| 18 | 2.90000 | 5.08540 | 1.95804 | 8.69565 | 4.60251 | 4.10000 | 6.78711 | 2.79720 | 10.86957 | 6.69456 |
+| 19 | 3.40000 | 0.45488 | 3.21285 | -7.89474 | 6.04651 | 5.80000 | 3.19097 | 6.15797 | -2.63158 | 6.04651 |
