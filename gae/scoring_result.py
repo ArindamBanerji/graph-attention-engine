@@ -1,4 +1,7 @@
-"""Result types for marginal Mahalanobis scoring."""
+"""Result types for marginal Mahalanobis scoring.
+
+Example: result.distances[result.action_index] is the winning action score.
+"""
 
 from __future__ import annotations
 

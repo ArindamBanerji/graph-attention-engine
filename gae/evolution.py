@@ -542,9 +542,9 @@ async def get_evolution_summary(graph_client) -> dict[str, Any]:
         elif event_type == SHADOW_STARTED:
             summary["shadow_started"] += 1
 
-    for art in summary["by_artifact_type"].values():
-        denom = art["promoted"] + art["rejected"]
-        art["promotion_rate"] = round(art["promoted"] / denom, 4) if denom else 0.0
+    for stats in summary["by_artifact_type"].values():
+        denom = stats["promoted"] + stats["rejected"]
+        stats["promotion_rate"] = round(stats["promoted"] / denom, 4) if denom else 0.0
 
     if shadow_win_rates:
         summary["avg_shadow_win_rate"] = round(

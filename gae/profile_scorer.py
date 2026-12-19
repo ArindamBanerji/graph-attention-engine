@@ -1475,7 +1475,10 @@ class ProfileScorer:
         return target
 
     def load(self, path=None) -> None:
-        """Restore a local pickle copy, then overlay configured backend state."""
+        """Restore a trusted local pickle, then overlay configured backend state.
+
+        Only pass checkpoints from a trusted writer. Loading pickle can execute
+        Python code. Use the JSON state backend for externally supplied data."""
         backend = self._backend
         scorer_id = self._scorer_id
         if path is not None:

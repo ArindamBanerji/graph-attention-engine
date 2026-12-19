@@ -1,4 +1,7 @@
-"""Category-scoped monitoring and verified evidence for the conservation law (§§6–8)."""
+"""Category-scoped monitoring and verified evidence for the conservation law (§§6–8).
+
+Example: SafetyContract({0: 0.8, 1: 0.9}).check(1, 1, receipt_id="case-1", weight=1.0).
+"""
 
 from __future__ import annotations
 
@@ -6,17 +9,19 @@ from collections import deque
 from collections.abc import Mapping, Sequence
 from math import fsum, isfinite, sqrt
 from numbers import Integral
-from typing import TypeAlias
+from typing import Any, TypeAlias
 
 import numpy as np
 
 from gae.marginal_scorer import MarginalMahalanobisScorer
 
-Separations: TypeAlias = Sequence[float] | np.ndarray | float
+Separations: TypeAlias = Sequence[float] | np.ndarray[Any, np.dtype[Any]] | float
 
 
 def wilson_lower(hits: int, total: int) -> float:
     """Lower endpoint of the two-sided 95% Wilson interval for recall (§6)."""
+    if any(isinstance(v, bool) or not isinstance(v, Integral) for v in (hits, total)) or not 0 <= hits <= total:
+        raise ValueError("expected integer counts with 0 <= hits <= total")
     if total == 0:
         return 0.0
     z = 1.959963984540054
@@ -114,10 +119,12 @@ class SafetyContract:
 
     @staticmethod
     def default_floors(skip_per_class: Mapping[int, float], skip_macro: float,
-                       escalate_action: int | None = 2) -> SafetyContract:
+                       escalate_action: int | None = None) -> SafetyContract:
         """Derive §6 per-class and macro floors from the skip reference."""
         if not skip_per_class or any(not 0 <= r <= 1 for r in [*skip_per_class.values(), skip_macro]):
             raise ValueError("invalid skip recalls")
+        if escalate_action is not None and escalate_action not in skip_per_class:
+            raise ValueError("escalation action must belong to the schema")
         floors = {i: max(.90, r - .02) if i == escalate_action else max(0., r - .05)
                   for i, r in skip_per_class.items()}
         return SafetyContract(floors, max(0., skip_macro - .01))
@@ -129,16 +136,19 @@ class SafetyContract:
         obs = np.atleast_1d(np.asarray(pair_separation_obs, dtype=float))
         if full.shape != obs.shape or full.ndim != 1:
             raise ValueError("supply aligned vectors of pairwise squared separations")
-        if not full.size or not np.isfinite(full).all() or not np.isfinite(obs).all() or np.any(full <= 0):
+        if not full.size or not np.isfinite(full).all() or not np.isfinite(obs).all() or np.any(full < 0):
+            return 0.0
+        separated = full > 0
+        if not np.any(separated) or np.any(obs[~separated] != 0):
             return 0.0
         with np.errstate(over="ignore"):
-            ratios = obs / full
+            ratios = obs[separated] / full[separated]
         if np.any(ratios < -1e-12) or np.any(ratios > 1 + 1e-12):
             return 0.0
         return float(np.clip(ratios.min(), 0., 1.))
 
     @classmethod
-    def decision_weight(cls, scorer: MarginalMahalanobisScorer, mask: np.ndarray) -> float:
+    def decision_weight(cls, scorer: MarginalMahalanobisScorer, mask: np.ndarray[Any, np.dtype[Any]]) -> float:
         """Freeze §8.2 evidence at scoring time, using the same model for both masks."""
         observed = np.asarray(mask)
         if observed.dtype != np.bool_ or observed.shape != (scorer.n_factors,):

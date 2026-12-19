@@ -1,14 +1,22 @@
-"""Closed-form Mahalanobis scoring with observed-dimension marginalization."""
+"""Closed-form Mahalanobis scoring with observed-dimension marginalization.
+
+Example:
+    model = MarginalMahalanobisScorer(3, 2)
+    model.fit(np.array([[0., 0., 0.], [1., 1., 1.]]), np.array([0, 1]))
+    result = model.score(np.array([0., 0., 0.]))
+"""
 
 from __future__ import annotations
 
-from typing import Any, Mapping, TypeVar
+from copy import copy
+from typing import Any, Mapping, TypeVar, cast
 
 import numpy as np
 
 from gae.scoring_result import MarginalScoringResult
 
 
+Array = np.ndarray[Any, np.dtype[Any]]
 _ScorerT = TypeVar("_ScorerT", bound="MarginalMahalanobisScorer")
 
 
@@ -28,6 +36,7 @@ class MarginalMahalanobisScorer:
         prior_weight: float = 0.0,
         regularization: float = 1e-6,
         min_observed: int = 3,
+        *, schema_scales: Array | None = None,
     ) -> None:
         if type(n_factors) is not int or n_factors < 1:
             raise ValueError("n_factors must be a positive integer")
@@ -35,7 +44,7 @@ class MarginalMahalanobisScorer:
             raise ValueError("n_actions must be at least 2")
         if action_names is None:
             action_names = [f"action_{index}" for index in range(n_actions)]
-        if len(action_names) != n_actions or len(set(action_names)) != n_actions:
+        if len(action_names) != n_actions or any(not isinstance(n, str) or not n for n in action_names) or len(set(action_names)) != n_actions:
             raise ValueError("action_names must contain one unique name per action")
         if not np.isfinite(prior_weight) or not 0.0 <= prior_weight <= 1.0:
             raise ValueError("prior_weight must be finite and in [0, 1]")
@@ -44,6 +53,10 @@ class MarginalMahalanobisScorer:
         if type(min_observed) is not int or not 1 <= min_observed <= n_factors:
             raise ValueError("min_observed must be between 1 and n_factors")
 
+        scales = np.ones(n_factors) if schema_scales is None else np.asarray(schema_scales, dtype=float)
+        if scales.shape != (n_factors,) or not np.all(np.isfinite(scales) & (scales > 0)):
+            raise ValueError('schema scales must be positive finite units per factor')
+        self._scales = scales.copy()
         self.n_factors = n_factors
         self.n_actions = n_actions
         self.action_names = list(action_names)
@@ -68,7 +81,7 @@ class MarginalMahalanobisScorer:
         self._pair_m2 = np.zeros(
             (n_actions, n_factors, n_factors), dtype=np.float64
         )
-        self.centroids: dict[int, np.ndarray] = {}
+        self.centroids: dict[int, Array] = {}
         self.priors: dict[int, float] = {}
         self.within_cov = np.eye(n_factors, dtype=np.float64) * self.regularization
         self._is_ready = False
@@ -102,9 +115,9 @@ class MarginalMahalanobisScorer:
 
     def fit(
         self,
-        factor_vectors: np.ndarray,
-        actions: np.ndarray,
-        masks: np.ndarray | None = None,
+        factor_vectors: Array,
+        actions: Array,
+        masks: Array | None = None,
     ) -> None:
         """Fit from verified factor rows, optionally containing missing values."""
 
@@ -123,23 +136,21 @@ class MarginalMahalanobisScorer:
         if np.any(np.bincount(labels, minlength=self.n_actions) == 0):
             raise ValueError("fit requires at least one sample for every action")
 
-        validated_rows: list[tuple[np.ndarray, np.ndarray, int]] = []
-        for row, label, row_mask in zip(vectors, labels, row_masks):
-            values, observed = self._validate_vector_and_mask(row, row_mask, 1)
-            validated_rows.append((values, observed, int(label)))
-
-        self._reset_statistics()
-        for values, observed, label in validated_rows:
-            self._accumulate(values, observed, label)
-        self._rebuild_state()
-        self._is_ready = self._ready_from_statistics()
-        if not self._is_ready:
-            raise ValueError("fit has no observed support for one or more factor dimensions")
+        candidate = self._candidate(reset=True)
+        with np.errstate(over="raise", invalid="raise"):
+            for row, label, row_mask in zip(vectors, labels, row_masks):
+                values, observed = self._validate_vector_and_mask(row, row_mask, 1)
+                candidate._accumulate(values, observed, int(label))
+            candidate._rebuild_state()
+        candidate._is_ready = candidate._ready_from_statistics()
+        if not candidate.is_ready:
+            raise ValueError("fit requires observed support for every class centroid dimension")
+        self.__dict__.update(candidate.__dict__)
 
     def score(
         self,
-        factors: np.ndarray,
-        mask: np.ndarray | None = None,
+        factors: Array,
+        mask: Array | None = None,
     ) -> MarginalScoringResult:
         """Return action distances on the observed subset of ``factors``."""
 
@@ -153,17 +164,14 @@ class MarginalMahalanobisScorer:
         except np.linalg.LinAlgError as exc:
             raise ValueError("observed covariance is not positive definite") from exc
 
-        distances: dict[int, float] = {}
-        for action in range(self.n_actions):
-            centroid = self.centroids[action][observed]
-            if not np.all(np.isfinite(centroid)):
-                raise ValueError("an observed dimension has no centroid support")
-            residual = values[observed] - centroid
-            whitened = np.linalg.solve(factor, residual)
-            distance = float(whitened @ whitened)
-            prior_term = -2.0 * self.prior_weight * np.log(self.priors[action])
-            distances[action] = distance + prior_term
-
+        residuals = np.stack([values[observed] - self.centroids[a][observed]
+                              for a in range(self.n_actions)], axis=1)
+        whitened = np.linalg.solve(factor, residuals)
+        squared = np.sum(whitened * whitened, axis=0)
+        distances = {a: float(squared[a] - 2 * self.prior_weight * np.log(self.priors[a]))
+                     for a in range(self.n_actions)}
+        if not all(np.isfinite(v) for v in distances.values()):
+            raise ValueError("non-finite action distance")
         ordered = sorted(distances, key=lambda action: (distances[action], action))
         best = ordered[0]
         margin = distances[ordered[1]] - distances[best]
@@ -179,8 +187,8 @@ class MarginalMahalanobisScorer:
 
     def update(
         self,
-        factors: np.ndarray,
-        mask: np.ndarray,
+        factors: Array,
+        mask: Array,
         verified_action: int,
     ) -> None:
         """Incorporate one verified row using observed values only."""
@@ -192,16 +200,19 @@ class MarginalMahalanobisScorer:
             or not 0 <= int(verified_action) < self.n_actions
         ):
             raise ValueError("verified_action is outside the configured action range")
-        self._accumulate(values, observed, int(verified_action))
-        self._rebuild_state()
-        self._is_ready = self._ready_from_statistics()
+        candidate = self._candidate(reset=False)
+        with np.errstate(over="raise", invalid="raise"):
+            candidate._accumulate(values, observed, int(verified_action))
+            candidate._rebuild_state()
+        candidate._is_ready = candidate._ready_from_statistics()
+        self.__dict__.update(candidate.__dict__)
 
     def impute(
         self,
-        factors: np.ndarray,
-        mask: np.ndarray,
+        factors: Array,
+        mask: Array,
         action_hypothesis: int,
-    ) -> tuple[np.ndarray, np.ndarray]:
+    ) -> tuple[Array, Array]:
         """Return conditional means and variances for display only."""
 
         self._require_ready()
@@ -225,12 +236,9 @@ class MarginalMahalanobisScorer:
         cross_cov = covariance[np.ix_(missing, observed)]
         missing_cov = covariance[np.ix_(missing, missing)]
         residual = values[observed] - mean[observed]
-        conditional_mean = mean[missing] + cross_cov @ np.linalg.solve(
-            observed_cov, residual
-        )
-        conditional_covariance = missing_cov - cross_cov @ np.linalg.solve(
-            observed_cov, cross_cov.T
-        )
+        solved = np.linalg.solve(observed_cov, np.column_stack((residual, cross_cov.T)))
+        conditional_mean = mean[missing] + cross_cov @ solved[:, 0]
+        conditional_covariance = missing_cov - cross_cov @ solved[:, 1:]
         diagonal = np.diag(conditional_covariance)
         tolerance = self._roundoff_tolerance(missing_cov)
         if np.any(diagonal < -tolerance):
@@ -243,7 +251,7 @@ class MarginalMahalanobisScorer:
         self,
         action_a: int,
         action_b: int,
-        mask: np.ndarray,
+        mask: Array,
     ) -> float:
         """Return squared centroid separation on the observed dimensions."""
 
@@ -270,6 +278,7 @@ class MarginalMahalanobisScorer:
             "n_actions": self.n_actions,
             "action_names": list(self.action_names),
             "prior_weight": self.prior_weight,
+            "schema_scales": self._scales.tolist(),
             "regularization": self.regularization,
             "min_observed": self.min_observed,
             "use_identity_covariance": self._use_identity_covariance,
@@ -296,6 +305,7 @@ class MarginalMahalanobisScorer:
             float(state["prior_weight"]),
             float(state["regularization"]),
             int(state["min_observed"]),
+            schema_scales=state.get("schema_scales"),
         )
         scorer._use_identity_covariance = bool(state.get("use_identity_covariance", False))
         scorer._n_total = int(state["n_total"])
@@ -331,63 +341,52 @@ class MarginalMahalanobisScorer:
         scorer.within_cov = scorer._state_array(
             state["within_cov"], (scorer.n_factors, scorer.n_factors), np.float64
         )
+        if (np.any(scorer._action_support < 0) or scorer._action_support.sum() != scorer._n_total
+                or np.any(scorer._dim_counts < 0) or np.any(scorer._dim_counts > scorer._action_support[:, None])
+                or np.any(scorer._pair_counts < 0)
+                or np.any(scorer._pair_counts > scorer._dim_counts[:, :, None])
+                or not np.array_equal(scorer._pair_counts, scorer._pair_counts.transpose(0, 2, 1))
+                or not np.array_equal(scorer._pair_counts.diagonal(axis1=1, axis2=2), scorer._dim_counts)):
+            raise ValueError("inconsistent serialized observation counts")
+        if not np.allclose(scorer.within_cov, scorer.within_cov.T):
+            raise ValueError("serialized covariance must be symmetric")
+        np.linalg.cholesky(scorer.within_cov)
         scorer._rebuild_centroids_and_priors()
         scorer._is_ready = bool(state.get("is_ready", False))
         if scorer._is_ready and not scorer._ready_from_statistics():
             raise ValueError("serialized scorer is not internally consistent")
         return scorer
 
-    def _reset_statistics(self) -> None:
-        self._n_total = 0
-        self._action_support.fill(0)
-        self._dim_counts.fill(0)
-        self._dim_means.fill(0.0)
-        self._pair_counts.fill(0)
-        self._pair_means_left.fill(0.0)
-        self._pair_means_right.fill(0.0)
-        self._pair_m2.fill(0.0)
-        self.centroids = {}
-        self.priors = {}
-        self._is_ready = False
+    def _candidate(self, reset: bool) -> MarginalMahalanobisScorer:
+        """Stage sufficient statistics until the derived model is valid."""
+        candidate = copy(self)
+        for name in ("_action_support", "_dim_counts", "_dim_means", "_pair_counts",
+                     "_pair_means_left", "_pair_means_right", "_pair_m2"):
+            array = getattr(self, name)
+            setattr(candidate, name, np.zeros_like(array) if reset else array.copy())
+        if reset:
+            candidate._n_total = 0
+        return candidate
 
-    def _accumulate(self, values: np.ndarray, observed: np.ndarray, action: int) -> None:
+    def _accumulate(self, values: Array, observed: Array, action: int) -> None:
         self._n_total += 1
         self._action_support[action] += 1
-        old_dim_counts = self._dim_counts[action, observed].copy()
-        for index, old_count in zip(observed, old_dim_counts):
-            new_count = int(old_count) + 1
-            old_mean = self._dim_means[action, index]
-            self._dim_means[action, index] = old_mean + (
-                values[index] - old_mean
-            ) / new_count
-            self._dim_counts[action, index] = new_count
+        sample = values[observed]
+        self._dim_counts[action, observed] += 1
+        self._dim_means[action, observed] += (
+            sample - self._dim_means[action, observed]
+        ) / self._dim_counts[action, observed]
 
-        for left_position, left in enumerate(observed):
-            left_value = values[left]
-            for right in observed[left_position:]:
-                right_value = values[right]
-                old_count = int(self._pair_counts[action, left, right])
-                new_count = old_count + 1
-                old_left_mean = self._pair_means_left[action, left, right]
-                old_right_mean = self._pair_means_right[action, left, right]
-                new_left_mean = old_left_mean + (left_value - old_left_mean) / new_count
-                new_right_mean = old_right_mean + (
-                    right_value - old_right_mean
-                ) / new_count
-                increment = (left_value - old_left_mean) * (
-                    right_value - new_right_mean
-                )
-                self._pair_counts[action, left, right] = new_count
-                self._pair_means_left[action, left, right] = new_left_mean
-                self._pair_means_right[action, left, right] = new_right_mean
-                self._pair_m2[action, left, right] += increment
-                if left != right:
-                    self._pair_counts[action, right, left] = new_count
-                    self._pair_means_left[action, right, left] = new_right_mean
-                    self._pair_means_right[action, right, left] = new_left_mean
-                    self._pair_m2[action, right, left] = self._pair_m2[
-                        action, left, right
-                    ]
+        block: tuple[Array, ...] = np.ix_(observed, observed)
+        counts = self._pair_counts[action]
+        left = self._pair_means_left[action]
+        right = self._pair_means_right[action]
+        counts[block] += 1
+        delta = sample[:, None] - left[block]
+        left[block] += delta / counts[block]
+        right[block] = left[block].T
+        increment = delta * (sample[None, :] - right[block])
+        self._pair_m2[action][block] += (increment + increment.T) * 0.5
 
     def _rebuild_state(self) -> None:
         self._rebuild_centroids_and_priors()
@@ -401,29 +400,17 @@ class MarginalMahalanobisScorer:
         else:
             if not np.all(np.isfinite(raw_covariance)):
                 raise ValueError("covariance statistics are not finite")
-            eigenvalues, eigenvectors = np.linalg.eigh(raw_covariance)
+            eigenvalues, eigenvectors = np.linalg.eigh(raw_covariance / self._scales[:, None] / self._scales)
             eigenvalues = np.maximum(eigenvalues, self.regularization)
             self.within_cov = (
-                eigenvectors @ np.diag(eigenvalues) @ eigenvectors.T
+                (eigenvectors * eigenvalues) @ eigenvectors.T
             )
+            self.within_cov *= self._scales[:, None] * self._scales
             self.within_cov = (self.within_cov + self.within_cov.T) / 2.0
+            np.linalg.cholesky(self.within_cov)
 
     def _rebuild_centroids_and_priors(self) -> None:
-        total_dim_counts = self._dim_counts.sum(axis=0)
-        global_means = np.full(self.n_factors, np.nan, dtype=np.float64)
-        weighted_sums = (self._dim_means * self._dim_counts).sum(axis=0)
-        np.divide(
-            weighted_sums,
-            total_dim_counts,
-            out=global_means,
-            where=total_dim_counts > 0,
-        )
-        self.centroids = {}
-        for action in range(self.n_actions):
-            centroid = self._dim_means[action].copy()
-            missing = self._dim_counts[action] == 0
-            centroid[missing] = global_means[missing]
-            self.centroids[action] = centroid
+        self.centroids = {a: self._dim_means[a].copy() for a in range(self.n_actions)}
         self.priors = {
             action: float(self._action_support[action] / self._n_total)
             for action in range(self.n_actions)
@@ -434,7 +421,7 @@ class MarginalMahalanobisScorer:
         return bool(
             self._n_total > 0
             and np.all(self._action_support > 0)
-            and np.all(self._dim_counts.sum(axis=0) > 0)
+            and np.all(self._dim_counts > 0)
             and len(self.priors) == self.n_actions
             and np.all(np.isfinite(self.within_cov))
         )
@@ -443,38 +430,30 @@ class MarginalMahalanobisScorer:
         if not self._is_ready:
             raise ValueError("scorer is not ready; fit all actions before scoring")
 
-    def _validate_labels(self, labels: np.ndarray) -> np.ndarray:
-        if not np.issubdtype(labels.dtype, np.integer):
-            try:
-                finite = np.isfinite(labels)
-                integer_valued = labels == labels.astype(int)
-            except (TypeError, ValueError, OverflowError) as exc:
-                raise ValueError("actions must contain integer action indices") from exc
-            if not np.all(finite) or not np.all(integer_valued):
-                raise ValueError("actions must contain integer action indices")
-            labels = labels.astype(np.int64)
-        else:
-            labels = labels.astype(np.int64, copy=False)
+    def _validate_labels(self, labels: Array) -> Array:
+        if labels.dtype.kind not in "iu":
+            raise ValueError("actions must contain integer action indices")
+        labels = labels.astype(np.int64, copy=False)
         if np.any(labels < 0) or np.any(labels >= self.n_actions):
             raise ValueError("actions contain an index outside the configured range")
         return labels
 
     def _prepare_fit_masks(
-        self, vectors: np.ndarray, masks: np.ndarray | None
-    ) -> np.ndarray:
+        self, vectors: Array, masks: Array | None
+    ) -> Array:
         if masks is None:
-            return ~np.isnan(vectors)
+            return cast(Array, ~np.isnan(vectors))
         prepared = np.asarray(masks)
         if prepared.shape != vectors.shape or prepared.dtype != np.bool_:
             raise ValueError("masks must be a boolean array matching factor_vectors")
-        return prepared
+        return cast(Array, prepared)
 
     def _validate_vector_and_mask(
         self,
-        factors: np.ndarray,
-        mask: np.ndarray | None,
+        factors: Array,
+        mask: Array | None,
         minimum: int,
-    ) -> tuple[np.ndarray, np.ndarray]:
+    ) -> tuple[Array, Array]:
         values = np.asarray(factors, dtype=np.float64)
         if values.ndim != 1 or values.shape[0] != self.n_factors:
             raise ValueError(f"factors must have shape ({self.n_factors},)")
@@ -505,13 +484,15 @@ class MarginalMahalanobisScorer:
 
     def _state_array(
         self, value: Any, shape: tuple[int, ...], dtype: Any
-    ) -> np.ndarray:
+    ) -> Array:
+        if dtype == np.int64 and np.asarray(value).dtype.kind not in "iu":
+            raise ValueError("serialized counts must be integers")
         array = np.asarray(value, dtype=dtype)
         if array.shape != shape or not np.all(np.isfinite(array)):
             raise ValueError("serialized scorer state has an invalid array")
-        return np.array(array, dtype=dtype, copy=True)
+        return cast(Array, np.array(array, dtype=dtype, copy=True))
 
     @staticmethod
-    def _roundoff_tolerance(matrix: np.ndarray) -> float:
+    def _roundoff_tolerance(matrix: Array) -> float:
         scale = max(1.0, float(np.max(np.abs(matrix))))
         return float(1_000.0 * np.finfo(np.float64).eps * scale)

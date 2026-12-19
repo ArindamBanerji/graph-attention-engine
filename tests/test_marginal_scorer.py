@@ -138,7 +138,8 @@ def test_monotone_distance_grows() -> None:
         np.array([True, True, True, True, False, False]),
         np.ones(6, dtype=bool),
     ]
-    distances = [manual_distance(scorer, row, mask, 0) for mask in masks]
+    distances = [scorer.score(row, mask).distances[0] for mask in masks]
+    assert distances == pytest.approx([manual_distance(scorer, row, mask, 0) for mask in masks])
     assert distances[0] <= distances[1] + 1e-8 <= distances[2] + 1e-8
 
 
@@ -218,8 +219,13 @@ def test_masked_payload_irrelevant() -> None:
 def test_no_imputed_in_state() -> None:
     scorer = MarginalMahalanobisScorer(6, 2, min_observed=2)
     mask = np.array([True, False, True, False, True, True])
-    scorer.update(make_data()[0][0], mask, 0)
-    assert "999999" not in repr(scorer.state_dict())
+    row = make_data()[0][0].copy()
+    row[~mask] = 999999.0
+    scorer.update(row, mask, 0)
+    state = scorer.state_dict()
+    np.testing.assert_array_equal(state["dim_counts"][0], mask.astype(int))
+    np.testing.assert_array_equal(state["pair_counts"][0], np.outer(mask, mask))
+    assert "999999" not in repr(state)
 
 
 # Unit tests — numerical correctness
@@ -344,10 +350,10 @@ def test_shape_mismatch_reject() -> None:
 
 def test_prior_driven_tie_reversal() -> None:
     rows = np.array([[0.0, 0.0], [0.0, 0.0], [1.0, 1.0]])
-    actions = np.array([0, 0, 1])
+    actions = np.array([1, 1, 0])
     scorer = MarginalMahalanobisScorer(2, 2, min_observed=2, prior_weight=1.0)
     scorer.fit(rows, actions)
-    assert scorer.score(np.array([0.5, 0.5])).action_index == 0
+    assert scorer.score(np.array([0.5, 0.5])).action_index == 1
 
 
 def test_lambda_zero_no_prior() -> None:
@@ -456,3 +462,36 @@ def test_update_counts_priors_once_per_record() -> None:
 
 def test_public_result_types_do_not_collide() -> None:
     assert MarginalScoringResult is not ScoringResult
+
+
+def test_failed_mutations_preserve_verified_state() -> None:
+    scorer = make_scorer()
+    before = scorer.state_dict()
+    factors, labels = make_data()
+    masks = np.ones_like(factors, dtype=bool)
+    masks[labels == 1, -1] = False
+    with pytest.raises(ValueError):
+        scorer.fit(factors, labels, masks)
+    assert scorer.state_dict() == before
+    with pytest.raises(FloatingPointError):
+        scorer.update(np.full(6, 1e308), np.ones(6, dtype=bool), 1)
+    assert scorer.state_dict() == before
+
+
+def test_regularization_transforms_with_schema_units() -> None:
+    rows = np.tile(np.arange(4.)[:, None], (1, 3))
+    labels = np.array([0, 0, 1, 1])
+    scales = np.array([0.01, 3., 100.])
+    first = MarginalMahalanobisScorer(3, 2)
+    second = MarginalMahalanobisScorer(3, 2, schema_scales=scales)
+    first.fit(rows, labels)
+    second.fit(rows * scales, labels)
+    query = np.array([.1, .3, .4])
+    assert second.score(query * scales).distances == pytest.approx(first.score(query).distances)
+
+
+def test_corrupt_checkpoint_support_rejected() -> None:
+    state = make_scorer().state_dict()
+    state["n_total"] += 1
+    with pytest.raises(ValueError, match="counts"):
+        MarginalMahalanobisScorer.from_state_dict(state)

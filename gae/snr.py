@@ -35,8 +35,7 @@ from gae.profile_scorer import ProfileScorer
 _AT_CEILING_THRESHOLD = 0.95
 _NEAR_CEILING_THRESHOLD = 0.80
 
-if not hasattr(np, "erf"):
-    np.erf = np.vectorize(math.erf)
+_erf = np.vectorize(math.erf, otypes=[float])
 
 
 def _phi(x):
@@ -46,7 +45,7 @@ def _phi(x):
     Phi(x) = 0.5 * (1 + erf(x / sqrt(2)))
     """
     x = np.asarray(x, dtype=np.float64)
-    return 0.5 * (1.0 + np.erf(x / np.sqrt(2.0)))
+    return 0.5 * (1.0 + _erf(x / np.sqrt(2.0)))
 
 
 @dataclass

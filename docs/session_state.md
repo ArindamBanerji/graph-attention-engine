@@ -492,3 +492,11 @@ Paired differences below are Gaussian λ=0 minus identity skip in percentage poi
 | 17 | 8.50000 | 9.54443 | 8.75332 | 12.90323 | 6.97674 | 9.70000 | 9.15470 | 10.34483 | 9.67742 | 7.44186 |
 | 18 | 2.90000 | 5.08540 | 1.95804 | 8.69565 | 4.60251 | 4.10000 | 6.78711 | 2.79720 | 10.86957 | 6.69456 |
 | 19 | 3.40000 | 0.45488 | 3.21285 | -7.89474 | 6.04651 | 5.80000 | 3.19097 | 6.15797 | -2.63158 | 6.04651 |
+
+## GAE 0.11.1 pre-release sweep
+
+The release branch `release/gae-sweep-0111` starts at `0b5cf64`. The [sweep report](gae_sweep_v0111.md) records 23 findings, with 9 P1 and 10 P2 fixed and 4 P3 documented. The full suite passed 1,617 tests with one existing LangChain skip. All 94 focused tests passed. Strict mypy passed on the five new modules and configured mypy passed on all 47 GAE modules.
+
+**Release recommendation — CONDITIONAL.** Scope benchmark claims to the reconstructed fixtures. Dense factorization still incurs cubic worst-case cost. The report also records the lifetime of receipt replay IDs and randomness in older tests.
+
+The wheel retained the prior release's public modules. Its isolated installation passed dependency, import and scoring checks. SHA-256 of `graph_attention_engine-0.11.1-py3-none-any.whl` is `776ddbb9892f2fa058a5f6755459b8e6ded9b56a81ec6c760fd77678545740f4`.

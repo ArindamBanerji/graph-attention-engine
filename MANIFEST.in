@@ -1,0 +1,2 @@
+recursive-include tests *.py
+include tests/fixtures/v0.7.27_scorer_state.pkl

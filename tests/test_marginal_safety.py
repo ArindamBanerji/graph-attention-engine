@@ -24,6 +24,23 @@ import pytest
 from gae import Backend, MarginalMahalanobisScorer, MissingDataPolicy, SafetyContract, ShadowEvaluator
 from gae.safety_contract import wilson_lower
 
+
+def test_policy_copies_floors_and_checks_names() -> None:
+    floors = {"review": .9}
+    policy = MissingDataPolicy(protected_actions=floors)
+    floors.clear()
+    assert policy.protected_actions == {"review": .9}
+    with pytest.raises(ValueError, match="unknown protected action"):
+        policy.build_scorer(3, 2, ["accept", "defer"])
+    assert policy.build_scorer(3, 2, ["accept", "review"]).n_actions == 2
+
+
+def test_wilson_rejects_invalid_counts() -> None:
+    assert wilson_lower(0, 0) == 0.
+    for hits, total in ((1, 0), (-1, 5), (5, -1)):
+        with pytest.raises(ValueError, match="integer counts"):
+            wilson_lower(hits, total)
+
 NAMES = ["discharge", "monitor", "escalate"]
 METRICS = ("accuracy", "macro", *NAMES)
 STANDARD = (0, 1, 2)
@@ -134,7 +151,7 @@ def test_geometry_sweep_5_configs() -> None:
         assert (benchmark(order=order)[0][:, 3:].mean(axis=0) >= 0).all(), order
 
 
-def test_margin_coverage_99_at_80() -> None:
+def test_margin_accuracy_at_80_percent_coverage() -> None:
     # Original #24: 99.3% on unavailable fixture. Reconstructed: 98.6%.
     # Margin gate remains superior to imputation confidence (97.5%).
     assert benchmark()[1].mean() >= .985
@@ -208,7 +225,7 @@ def test_explicit_requalification_required() -> None:
 
 
 @pytest.mark.parametrize("full,obs,w", [
-    ([2., 5.], [1., 4.], .5), ([0., 2.], [0., 1.], 0.), ([], [], 0.),
+    ([2., 5.], [1., 4.], .5), ([0., 2.], [0., 1.], .5), ([], [], 0.),
     ([2.], [3.], 0.), ([1.], [1. + 1e-14], 1.), ([1.], [np.nan], 0.)
 ])
 def test_effective_weight_bounded_01(full: list[float], obs: list[float], w: float) -> None:
@@ -272,7 +289,7 @@ def test_selects_best_lambda() -> None:
     shadow = evaluator(lambda_candidates=grid[::-1])
     report = shadow.evaluate(x, m, y)
     # Independent tuning calculation: all eligible choices compete on the same rows.
-    fit_end, tune_end = 600, 1050
+    fit_end, tune_end = 750, 1125
     models = [MissingDataPolicy(backend=b).build_scorer(3, 2) for b in [Backend.SKIP, Backend.GAUSSIAN]]
     for model in models:
         model.fit(x[:fit_end], y[:fit_end])
@@ -315,10 +332,10 @@ def test_chronological_no_leakage() -> None:
         return original_score(model, row, mask)
     with patch.object(MarginalMahalanobisScorer, "fit", fit), patch.object(MarginalMahalanobisScorer, "score", score):
         report = evaluator().evaluate(x, m, y)
-    assert fits == [list(range(100, 600))] * 2
+    assert fits == [list(range(100, 750))] * 2
     assert report.recommendation == "promote"
-    assert calls[:450 * 5] == [(i, w) for w in (0., 0., .1, .25, .5) for i in range(600, 1050)]
-    assert calls[450 * 5:] == [(i, w) for w in (0., report.selected_lambda) for i in range(1050, 1500)]
+    assert calls[:375 * 5] == [(i, w) for w in (0., 0., .1, .25, .5) for i in range(750, 1125)]
+    assert calls[375 * 5:] == [(i, w) for w in (0., report.selected_lambda) for i in range(1125, 1500)]
 
 
 def test_abstention_counted_as_miss() -> None:
@@ -336,16 +353,16 @@ def test_tie_with_baseline_keeps_skip() -> None:
 
 def test_coverage_disclosure() -> None:
     x, m, y = shadow_stream()
-    m[-45:, 0] = False
+    m[-75:, 0] = False
     report = evaluator().evaluate(x, m, y)
-    assert report.coverage == .9 and report.abstentions == 45
-    assert report.skip_metrics and report.skip_metrics["acc"] <= .9
+    assert report.coverage == .8 and report.abstentions == 75
+    assert report.skip_metrics and report.skip_metrics["acc"] <= .8
 
 
-@pytest.mark.parametrize("start", [600, 1050])
+@pytest.mark.parametrize("start", [750, 1125])
 def test_sparse_class_cannot_pass(start: int) -> None:
     x, m, y = shadow_stream()
-    y[start:start + 450] = 0
+    y[start:start + 375] = 0
     y[start:start + 5] = 1
     report = evaluator().evaluate(x, m, y)
     assert report.recommendation == "keep_skip" and "support" in report.reason.lower()
@@ -363,7 +380,7 @@ def test_confirmation_wilson_floor_even_with_perfect_recall() -> None:
 
 def test_failed_confirmation_rejects_selected_candidate() -> None:
     x, m, y = shadow_stream()
-    y[1050:] = 1 - y[1050:]
+    y[1125:] = 1 - y[1125:]
     report = evaluator().evaluate(x, m, y)
     assert report.recommendation == "keep_skip" and report.reason.startswith("Confirmation:")
     assert report.candidate_metrics and report.selected_lambda is None
@@ -371,17 +388,18 @@ def test_failed_confirmation_rejects_selected_candidate() -> None:
 
 def test_insufficient_complete_seed_keeps_skip() -> None:
     x, m, y = shadow_stream()
-    m[:600, 0] = False
+    m[:750, 0] = False
     report = evaluator().evaluate(x, m, y)
     assert report.recommendation == "keep_skip" and report.fit_complete == 0
-    assert report.fit_total == 600 and report.candidate_metrics is None
+    assert report.fit_total == 750 and report.candidate_metrics is None
 
 
 def test_default_floors() -> None:
-    contract = SafetyContract.default_floors({0: .8, 1: .82, 2: .95}, .9)
+    contract = SafetyContract.default_floors({0: .8, 1: .82, 2: .95}, .9, escalate_action=2)
     assert contract.protected == pytest.approx({0: .75, 1: .77, 2: .93})
     assert contract.macro_floor == pytest.approx(.89)
-    assert SafetyContract.default_floors({0: .01, 1: .3, 2: .8}, .005).protected[2] == .90
+    assert SafetyContract.default_floors({0: .01, 1: .3, 2: .8}, .005, escalate_action=2).protected[2] == .90
+    assert SafetyContract.default_floors({0: .01, 1: .3, 2: .8}, .005).protected[2] == pytest.approx(.75)
 
 
 def test_impossible_support_window_rejected() -> None:

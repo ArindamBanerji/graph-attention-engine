@@ -1,9 +1,12 @@
-"""Chronological qualification of a whole category against observed-coordinate skip (§5)."""
+"""Chronological qualification of a whole category against observed-coordinate skip (§5).
+
+Example: ShadowEvaluator(3, 2, ["accept", "review"], {}).evaluate(rows, masks, labels).
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 
 import numpy as np
 
@@ -39,7 +42,7 @@ class ShadowReport:
 
 
 class ShadowEvaluator:
-    """Fit once on complete early records, select on the next 30%, then confirm once."""
+    """Fit once on complete early records, select on the next quarter, then confirm once."""
 
     def __init__(self, n_factors: int, n_actions: int, action_names: list[str],
                  protected_actions: dict[str, float], lambda_candidates: list[float] | None = None,
@@ -64,7 +67,7 @@ class ShadowEvaluator:
         self.lambdas = sorted(set(grid))
         self.min_support = min_support_per_class
 
-    def _compute_metrics(self, true: np.ndarray, pred: np.ndarray) -> Metrics:
+    def _compute_metrics(self, true: np.ndarray[Any, np.dtype[Any]], pred: np.ndarray[Any, np.dtype[Any]]) -> Metrics:
         """Form the §5 confusion matrix with a separate abstention column."""
         if true.shape != pred.shape or true.ndim != 1 or len(true) == 0:
             raise ValueError("expected aligned, nonempty label vectors")
@@ -80,8 +83,8 @@ class ShadowEvaluator:
             "wilson_lower": {i: wilson_lower(int(hits[i]), int(n)) for i, n in enumerate(support)},
         }
 
-    def _measure(self, scorer: MarginalMahalanobisScorer, x: np.ndarray,
-                 masks: np.ndarray, labels: np.ndarray) -> Metrics:
+    def _measure(self, scorer: MarginalMahalanobisScorer, x: np.ndarray[Any, np.dtype[Any]],
+                 masks: np.ndarray[Any, np.dtype[Any]], labels: np.ndarray[Any, np.dtype[Any]]) -> Metrics:
         """Score frozen §3 parameters; abstentions retain their verified labels."""
         predictions = np.full(len(labels), -1, dtype=np.int64)
         for i in np.flatnonzero(masks.sum(axis=1) >= scorer.min_observed):
@@ -94,6 +97,7 @@ class ShadowEvaluator:
         for i in range(self.n_actions):
             if candidate["support"][i] < self.min_support:
                 return f"Insufficient support for {self.action_names[i]}"
+        for i in range(self.n_actions):
             recall = candidate["per_class"][i]
             floor = max(self.protected.get(i, 0.), baseline["per_class"][i] - .02)
             if recall < floor:
@@ -106,9 +110,9 @@ class ShadowEvaluator:
             return "No strict accuracy gain over skip"
         return ""
 
-    def evaluate(self, factor_vectors: np.ndarray, masks: np.ndarray,
-                 true_actions: np.ndarray) -> ShadowReport:
-        """Use chronological 40/30/30 blocks; smaller λ wins an eligible tuning tie."""
+    def evaluate(self, factor_vectors: np.ndarray[Any, np.dtype[Any]], masks: np.ndarray[Any, np.dtype[Any]],
+                 true_actions: np.ndarray[Any, np.dtype[Any]]) -> ShadowReport:
+        """Use chronological 50/25/25 blocks; smaller λ wins an eligible tuning tie."""
         x, observed, labels = np.asarray(factor_vectors), np.asarray(masks), np.asarray(true_actions)
         if x.ndim != 2 or x.shape[1] != self.n_factors or x.shape != observed.shape:
             raise ValueError("factor and mask matrices must match the schema")
@@ -116,7 +120,7 @@ class ShadowEvaluator:
             raise ValueError("expected boolean masks and finite observed values")
         if labels.shape != (len(x),) or labels.dtype.kind not in "iu" or np.any(labels >= self.n_actions) or np.any(labels < 0):
             raise ValueError("invalid verified action vector")
-        end_fit, end_tune = len(x) * 4 // 10, len(x) * 7 // 10
+        end_fit, end_tune = len(x) // 2, 3 * len(x) // 4
         if not 0 < end_fit < end_tune < len(x):
             raise ValueError("each chronological block requires at least one record")
         complete = observed[:end_fit].all(axis=1)
@@ -127,7 +131,7 @@ class ShadowEvaluator:
         common = (len(train_labels), end_fit)
         if len(train_labels) < 5 * self.n_factors or np.any(support < 5):
             return ShadowReport("gaussian", None, None, "keep_skip", "Insufficient complete fit support",
-                                None, 0., abstained, *common)
+                                None, float(eligible.mean()), abstained, *common)
 
         skip, gaussian = [MissingDataPolicy(backend=b).build_scorer(
             self.n_factors, self.n_actions, self.action_names) for b in (Backend.SKIP, Backend.GAUSSIAN)]
@@ -157,7 +161,7 @@ class ShadowEvaluator:
         gaussian.prior_weight = selected
         confirmed = self._measure(gaussian, *holdout)
         # Freeze deployment floors from tuning before comparing confirmation outcomes.
-        runtime = {i: max(self.protected.get(i, 0.), r - .05)
+        runtime = {i: max(self.protected.get(i, 0.), r - (.02 if i in self.protected else .05))
                    for i, r in baseline["per_class"].items()}
         reason = self._failure(reference, confirmed, runtime)
         if not reason and confirmed["macro"] < baseline["macro"] - .01:

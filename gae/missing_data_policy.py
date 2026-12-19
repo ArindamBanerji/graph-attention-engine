@@ -1,4 +1,7 @@
-"""User-facing configuration for missing-data scoring backends."""
+"""User-facing configuration for missing-data scoring backends.
+
+Example: MissingDataPolicy(Backend.SKIP).build_scorer(3, 2).
+"""
 
 from __future__ import annotations
 
@@ -33,6 +36,7 @@ class MissingDataPolicy:
         if type(self.min_observed) is not int or self.min_observed < 1:
             raise ValueError("min_observed must be a positive integer")
         if self.protected_actions is not None:
+            self.protected_actions = self.protected_actions.copy()
             for name, floor in self.protected_actions.items():
                 if not name or not 0.0 <= floor <= 1.0:
                     raise ValueError("protected action floors must be in [0, 1]")
@@ -53,5 +57,7 @@ class MissingDataPolicy:
             regularization=self.regularization,
             min_observed=self.min_observed,
         )
+        if self.protected_actions and self.protected_actions.keys() - scorer.action_names:
+            raise ValueError('unknown protected action')
         scorer._use_identity_covariance = self.backend is Backend.SKIP
         return scorer

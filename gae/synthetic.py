@@ -87,7 +87,7 @@ class FactorVectorSampler:
 
         samples = []
         for i in range(n):
-            f = self.rng.normal(base_mean, self.sigma_profile)
+            f = np.asarray(self.rng.normal(base_mean, self.sigma_profile))
             f = np.clip(f, 0.0, 1.0)
             samples.append(FactorVectorSample(
                 f=f,
@@ -340,6 +340,8 @@ class OracleSeparationExperiment:
         note = ""
 
         if not r1.dnf and not r2.dnf:
+            if r1.n_half is None or r2.n_half is None or r2.n_half == 0:
+                raise ValueError("completed phases require valid half-times")
             gamma = r1.n_half / r2.n_half
             confirms = (gamma > 1) == self.is_above_threshold
             note = (

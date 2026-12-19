@@ -448,6 +448,7 @@ class LearningState:
         self.W[action_index, :] += update_vector
 
         # Eq. 4c — per-factor multiplicative decay (A2 hardening)
+        assert self.epsilon_vector is not None
         self.W *= (1.0 - self.epsilon_vector)
 
         # Clamp to [-W_CLAMP, +W_CLAMP]
@@ -558,7 +559,8 @@ class LearningState:
         provisional_decay = 0.01  # 10× faster than EPSILON=0.001
         new_col_idx = self.n_factors          # index BEFORE incrementing
 
-        self.epsilon_vector = np.append(self.epsilon_vector, provisional_decay)
+        assert self.epsilon_vector is not None
+        self.epsilon_vector = np.asarray(np.append(self.epsilon_vector, provisional_decay))
         self.n_factors += 1
         self.factor_names.append(new_factor_name)
 
@@ -583,6 +585,7 @@ class LearningState:
         assert self.W.shape == (self.n_actions, self.n_factors), (
             f"W shape {self.W.shape} != ({self.n_actions}, {self.n_factors}) after expand"
         )
+        assert self.epsilon_vector is not None
         assert self.epsilon_vector.shape == (self.n_factors,), (
             f"epsilon_vector shape {self.epsilon_vector.shape} != ({self.n_factors},)"
         )
@@ -629,6 +632,7 @@ class LearningState:
 
         keep_cols = [i for i in range(self.n_factors) if i not in to_remove_cols]
         self.W = self.W[:, keep_cols]
+        assert self.epsilon_vector is not None
         self.epsilon_vector = self.epsilon_vector[keep_cols]
         removed_set = set(to_remove_cols)
         self.factor_names = [n for i, n in enumerate(self.factor_names) if i not in removed_set]
