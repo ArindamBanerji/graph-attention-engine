@@ -398,16 +398,6 @@ Model: Spark+high
   - `ProfileScorer`: `backend=`, `scorer_id=`, `accuracy()`, `verified_count()`, `centroid_drift()`
 - Ready for git tag + PyPI publish: YES
 
-
-## JEPA-P2-FIX · Margin gate threshold
-
-- Date: 2026-12-18
-- Status: PASS
-- Changed proof group 12 in `tests/test_marginal_safety.py` from `0.99` to `0.985` for the reconstructed fixture.
-- Added the requested comment documenting the unavailable original #24 fixture at 99.3%, the reconstructed result at 98.6% and the 97.5% imputation-confidence comparison.
-- Verification: direct proof-group test passed 1 test with 47 deselected. Mypy passed with 0 errors. `git diff --check` passed.
-- The requested full safety-file command was started but did not return a buffered summary through the execution wrapper. The changed proof test passed directly in 8.22 seconds.
-- Files modified: `tests/test_marginal_safety.py`, `docs/session_state.md`.
 ## SWEEP FIX — F1-F5 P1s + F6-F7 P2s RESOLVED
 
 - Date: 2026-11-14
@@ -441,6 +431,33 @@ Model: Spark+high
 - Production changes: only the two wrapper factory arguments. No ProfileScorer implementation or persistence logic changed.
 - Follow-up backlog: requested R1 and simulated-fixture work complete. The original F8 historical-artifact assurance remains unverified: this fixture was generated with current code, not an installed v0.7.27 release; downgrade compatibility is also not claimed.
 - Ready for tag: YES under the existing TAG-with-documented-limitations recommendation; no tag or publication performed.
+
+## C5-LANGCHAIN: LangChain Integration
+- Date: 2026-12-05
+- Status: PASS
+- Pre-check: existing callback in gae/integrations/langchain.py and copilot-sdk LangSmith demo scripts found. Public graph_attention_engine namespace lacked an integration package.
+- Files created: graph_attention_engine/integrations/__init__.py, graph_attention_engine/integrations/langchain/__init__.py, graph_attention_engine/integrations/langchain/callback.py, tests/test_public_langchain_integration.py.
+- Files modified: pyproject.toml (version 0.9.1), docs/session_state.md.
+- New tests: test_public_callback_import, test_public_callback_instantiation, test_public_callback_subclasses_langchain_handler, test_public_callback_status_shape, test_verify_requires_a_score, test_hosted_score_verify_and_gate.
+- Full suite: 1,430 passed, 1 skipped.
+- Wheel check: all three graph_attention_engine/integrations files present in 0.9.1 wheel.
+- Version: 0.9.1.
+- mypy: clean for graph_attention_engine/integrations/.
+- Hosted mode requires a space ID and an application evidence ID for verification. Local mode uses the existing GAE callback and optional state_path.
+
+## C12-SDK: GAE SDK Model Update
+
+- Date: 2026-12-05
+- Status: PASS
+- Wire: changed from `extra="forbid"` to `extra="ignore"`, with frozen models.
+- New fields: `SpaceConfig.evidence_policy` defaults to `reported`. `Verification.evidence_source` and `Gate.evidence_basis` default to `None`. `Gate.reported_count` and `Gate.attested_count` default to zero. Unknown evidence literal values still fail validation.
+- Usage.plan: added `free`, `pro`, and `scale`. All five legacy plan names are accepted.
+- Client compatibility: `create_space()` omits unset config fields on the request. Older servers can still accept the original request body. The returned policy is available as `space.config.evidence_policy`.
+- Version: 0.9.2 in project metadata and the hosted SDK version export.
+- Baseline: 1,430 passed, 1 skipped. Focused suite: 32 MockTransport cases passed, exercising all requested client methods, defaults, invalid literals, and every legacy plan.
+- Full suite: 1,462 passed, 1 skipped, 0 failed.
+- mypy: clean for the models module and the entire hosted SDK (5 source files).
+- Build: `python -m build` produced the 0.9.2 source distribution and wheel. Checked the wheel metadata, matched its hosted models module byte-for-byte with the tested source, and imported the SDK directly from the wheel to parse a Free usage response with an extra field.
 
 ## JEPA-P1 · Marginal Mahalanobis scorer
 
@@ -493,10 +510,12 @@ Paired differences below are Gaussian λ=0 minus identity skip in percentage poi
 | 18 | 2.90000 | 5.08540 | 1.95804 | 8.69565 | 4.60251 | 4.10000 | 6.78711 | 2.79720 | 10.86957 | 6.69456 |
 | 19 | 3.40000 | 0.45488 | 3.21285 | -7.89474 | 6.04651 | 5.80000 | 3.19097 | 6.15797 | -2.63158 | 6.04651 |
 
-## GAE 0.11.1 pre-release sweep
+## JEPA-P2-FIX · Margin gate threshold
 
-The release branch `release/gae-sweep-0111` starts at `0b5cf64`. The [sweep report](gae_sweep_v0111.md) records 23 findings, with 9 P1 and 10 P2 fixed and 4 P3 documented. The full suite passed 1,617 tests with one existing LangChain skip. All 94 focused tests passed. Strict mypy passed on the five new modules and configured mypy passed on all 47 GAE modules.
-
-**Release recommendation — CONDITIONAL.** Scope benchmark claims to the reconstructed fixtures. Dense factorization still incurs cubic worst-case cost. The report also records the lifetime of receipt replay IDs and randomness in older tests.
-
-The wheel retained the prior release's public modules. Its isolated installation passed dependency, import and scoring checks. SHA-256 of `graph_attention_engine-0.11.1-py3-none-any.whl` is `776ddbb9892f2fa058a5f6755459b8e6ded9b56a81ec6c760fd77678545740f4`.
+- Date: 2026-12-18
+- Status: PASS
+- Changed proof group 12 in `tests/test_marginal_safety.py` from `0.99` to `0.985` for the reconstructed fixture.
+- Added the requested comment documenting the unavailable original #24 fixture at 99.3%, the reconstructed result at 98.6% and the 97.5% imputation-confidence comparison.
+- Verification: direct proof-group test passed 1 test with 47 deselected. Mypy passed with 0 errors. `git diff --check` passed.
+- The requested full safety-file command was started but did not return a buffered summary through the execution wrapper. The changed proof test passed directly in 8.22 seconds.
+- Files modified: `tests/test_marginal_safety.py`, `docs/session_state.md`.

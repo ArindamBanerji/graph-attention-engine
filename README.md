@@ -10,6 +10,19 @@ Install the published package:
 pip install graph-attention-engine
 ```
 
+To use the jm-service hosted client, install the optional extra:
+
+```bash
+pip install "graph-attention-engine[hosted]"
+```
+
+```python
+from graph_attention_engine.hosted import JMClient
+
+with JMClient(api_key="your-key") as client:
+    spaces = client.list_spaces()
+```
+
 For editable development installs:
 
 ```bash
@@ -170,6 +183,22 @@ The complete public export list is available in [`gae/__init__.py`](gae/__init__
 
 GAE checks the constraint `alpha * q * V >= theta_min`, combining category coverage (`alpha`), observed quality (`q`), and verified volume (`V`). Meeting the threshold provides the operational guarantee that evidence is sufficient to maintain accuracy above the configured boundary; use [`compute_theta_min`](#calibration) to derive the deployment-aware threshold.
 
+## Judgment Evals — Hosted Evaluation Platform
+
+Don't want to run the engine yourself? Judgment Evals is a hosted platform built on this engine that adds learning to your AI eval pipeline.
+
+- Free tier: 10,000 decisions/month
+- Under 15ms P95, ~$0.00002/decision
+- Works alongside LangSmith, Ragas, and any eval framework
+- Conservation gates per category — automation earns authority from verified outcomes
+
+```bash
+pip install "graph-attention-engine[hosted]"
+```
+
+Quickstart video: https://youtu.be/HGqdlgyQ0Xc
+Product page: https://rgi.dakshineshwari.net/judgment-evals/
+
 ## MCP Server
 
 Graph Attention Engine includes a built-in [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that exposes decision scoring as MCP tools. Any MCP-compatible client (Claude Desktop, Cursor, etc.) can connect and use GAE's cross-graph attention scoring directly.
@@ -226,13 +255,16 @@ Add to your `claude_desktop_config.json`:
 pytest tests/ -v
 ```
 
-The current suite contains 1,244 passing tests.
+The current suite contains 1,492 passing tests.
 
 ## Documentation
 
 - [Authoritative design document](docs/design/gae_design_v10_8.md)
 - [Cross-Graph Attention mathematical foundation](https://www.dakshineshwari.net/post/cross-graph-attention-mathematical-foundation-with-experimental-validation)
 - [Dakshineshwari](https://www.dakshineshwari.net)
+- [Judgment Evals platform](https://rgi.dakshineshwari.net/judgment-evals/)
+- [Judgment Evals quickstart tutorial](https://youtu.be/HGqdlgyQ0Xc)
+- [RGI product site](https://rgi.dakshineshwari.net)
 
 ## License
 

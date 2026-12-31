@@ -96,12 +96,13 @@ from gae.profile_scorer import (
     KernelType,
     build_profile_scorer,
 )
+from gae.glvq_scorer import GLVQScorer, build_glvq_scorer, build_hybrid_scorer
 from gae.marginal_scorer import MarginalMahalanobisScorer
 from gae.missing_data_policy import Backend, MissingDataPolicy
 from gae.scoring_result import MarginalScoringResult
 from gae.safety_contract import SafetyContract
 from gae.shadow_evaluator import ShadowEvaluator, ShadowReport
-from gae.glvq_scorer import GLVQScorer, build_glvq_scorer, build_hybrid_scorer
+from gae.expression_adapter import EpochAwareLocalState, EpochReadContract, ExpressionAdapter, compile_jm_expression
 from gae.agentevolver import AgentEvolver, ComparisonMode, EvaluationResult
 from gae.state import InMemoryStateBackend, StateBackend, VersionConflictError
 
@@ -264,7 +265,6 @@ __all__ = [
     "LearningStrategy",
     "ProfileScorer",
     "ScoringResult",
-    "KernelType",
     "MarginalMahalanobisScorer",
     "MarginalScoringResult",
     "SafetyContract",
@@ -272,8 +272,10 @@ __all__ = [
     "ShadowReport",
     "MissingDataPolicy",
     "Backend",
+    "KernelType",
     "build_profile_scorer",
     "GLVQScorer",
+    "ExpressionAdapter", "compile_jm_expression", "EpochAwareLocalState", "EpochReadContract",
     "build_glvq_scorer",
     "build_hybrid_scorer",
     "AgentEvolver",
