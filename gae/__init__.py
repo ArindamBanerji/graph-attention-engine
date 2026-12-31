@@ -1,5 +1,5 @@
 """
-Graph Attention Engine (GAE) v0.11.1
+Graph Attention Engine (GAE) v0.11.2
 Public API surface.
 
 Core scoring:
