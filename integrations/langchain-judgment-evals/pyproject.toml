@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "langchain-judgment-evals"
+version = "0.1.0"
+description = "LangChain integration for Judgment Evals (JE) by RGI. Decision learning that compounds from verified outcomes."
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [{ name = "Arindam Banerji", email = "banerji.arindam@gmail.com" }]
+license = "Apache-2.0"
+dependencies = [
+    "graph-attention-engine[hosted]",
+    "langchain-core>=0.2",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",   
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Libraries",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.urls]
+Homepage = "https://rgi.dakshineshwari.net/judgment-evals/"
+Repository = "https://github.com/ArindamBanerji/graph-attention-engine"
+Documentation = "https://rgi.dakshineshwari.net/judgment-evals/"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["langchain_judgment_evals*"]

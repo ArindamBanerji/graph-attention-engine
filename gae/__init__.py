@@ -1,5 +1,5 @@
 """
-Graph Attention Engine (GAE) v0.11.2
+Graph Attention Engine (GAE) v0.11.3
 Public API surface.
 
 Core scoring:
@@ -52,7 +52,7 @@ For MCP integration, see gae.integrations.mcp.
 
 from __future__ import annotations
 
-__version__ = "0.11.2"
+__version__ = "0.11.3"
 
 # ── Core Scoring ─────────────────────────────────────────────────────
 from gae.dk_estimator import DKEstimator, CoordinateDescentEstimator

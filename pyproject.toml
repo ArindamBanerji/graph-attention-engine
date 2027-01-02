@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "graph-attention-engine"
-version = "0.11.2"
+version = "0.11.3"
 description = "Standalone numpy-only graph attention library (GAE v5)"
 readme = "README.md"
 license = "Apache-2.0"
@@ -30,6 +30,12 @@ Repository = "https://github.com/ArindamBanerji/graph-attention-engine"
 Documentation = "https://www.dakshineshwari.net"
 
 [project.optional-dependencies]
+ragas = [
+    "ragas==0.4.4",
+    "filelock>=3.13",
+    "httpx>=0.27",
+    "pydantic>=2.0",
+]
 hosted = [
     "httpx>=0.27",
     "pydantic>=2.0",

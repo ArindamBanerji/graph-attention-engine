@@ -266,6 +266,43 @@ The current suite contains 1,492 passing tests.
 - [Judgment Evals quickstart tutorial](https://youtu.be/HGqdlgyQ0Xc)
 - [RGI product site](https://rgi.dakshineshwari.net)
 
+## Judgment Evals with Ragas
+
+Install `pip install "graph-attention-engine[ragas]>=0.11.3"`, export `JM_API_KEY`, and set
+`JM_BASE_URL` to your hosted endpoint. Create a space named `rag-demo` with
+category `accuracy`, factor `exact_match`, and actions `pass` and `review`.
+ExactMatch runs locally without model credentials. From a source checkout, install with
+`python -m pip install -e ".[ragas]"`. See the [Ragas quickstart](docs/ragas-quickstart.md)
+for verification, resume and run comparison.
+
+```python
+from gae.integrations.ragas_eval import RagasJEAdapter
+from ragas import EvaluationDataset
+from ragas.metrics import ExactMatch
+with RagasJEAdapter(space_name="rag-demo", category="accuracy", factor_map={"exact_match": "exact_match"}) as adapter:
+    report = adapter.evaluate(EvaluationDataset.from_list([{"response": "Paris", "reference": "Paris"}]), metrics=[ExactMatch()], run_id="demo-01", dataset_revision="cities-v1", entity_ids=["city-1"], checkpoint="demo-01.json")
+```
+
+`report.native_result` holds this call's native result (the retried subset on
+resume, or None when all work was saved). Receipts and failures retain input order.
+Repeat the call with the same checkpoint to resume. Use stable opaque IDs,
+a new revision when data changes, and a new run ID/path for a fresh evaluation.
+Pass a versioned `config_id` for your rubric, provider, model and metric parameters.
+Give each concurrent native evaluation its own initialized metric instances.
+The checkpoint stores identifiers, metrics, prepared requests and receipts on local disk.
+Reconcile ambiguous old writes with the hosted ledger before resuming beyond your
+deployment's idempotency retention window.
+
+For precomputed experiments call `adapter.ingest(scores, **run_options)`.
+For Ragas callbacks pass `adapter.as_callback(**run_options)` in a fresh callback
+list, then call the collector's `finish()` after evaluation. Check
+`report.failures` and `report.progress` for incomplete rows. For human review call
+`adapter.verify(receipt_id, executed_action=..., evidence_id=..., observed_at=...,
+factors=..., checkpoint=...)` with the saved factors and a timezone-aware time.
+Reuse the original evidence ID and timestamp on retry. Trusted label automation
+requires both `ground_truth_fn(entity_id)` and `auto_verify=True`.
+`adapter.jev_summary()` returns the space-wide signed delta.
+
 ## License
 
 Apache 2.0. See the [LICENSE](LICENSE) file.

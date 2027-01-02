@@ -519,3 +519,45 @@ Paired differences below are Gaussian λ=0 minus identity skip in percentage poi
 - Verification: direct proof-group test passed 1 test with 47 deselected. Mypy passed with 0 errors. `git diff --check` passed.
 - The requested full safety-file command was started but did not return a buffered summary through the execution wrapper. The changed proof test passed directly in 8.22 seconds.
 - Files modified: `tests/test_marginal_safety.py`, `docs/session_state.md`.
+
+## LangSmith Judgment Evals adapter
+
+- Date: 2026-12-28
+- Implemented `gae/integrations/langsmith_eval.py` with a reusable `JudgmentEvaluator` for LangSmith `evaluate()`: required factor extraction, optional category/action/ground-truth callbacks, hosted JM scoring, optional verification, space-name resolution, JEV delta lookup, client reuse, and lock-based thread safety.
+- Added `gae/integrations/langsmith.py` compatibility import, exported `JudgmentEvaluator` from `gae.integrations`, and added the optional `langsmith>=0.1.0` extra.
+- LangSmith imports remain lazy. The adapter supports the installed `EvaluationResult` location (`langsmith.evaluation.evaluator`) with a fallback for versions that expose it from `langsmith.schemas`.
+- Added 11 mocked tests in `tests/integrations/test_langsmith_eval.py`, including initialization, result shape, callbacks, verification controls, space-name pagination, JEV summary, and missing-LangSmith behavior.
+- Verification: `python -m pytest tests/integrations/test_langsmith_eval.py -q --timeout=120` → 11 passed; mypy → no issues; CRLF-aware `git diff --check` → passed.
+
+## R1 · Ragas Judgment Evals adapter · 2027-01-01
+
+Added `gae/integrations/ragas_eval.py`, its package export, the pinned `ragas` extra, the README quickstart, `tests/integrations/test_ragas_eval.py` and `tests/integrations/ragas_extra_smoke.py`. The adapter accepts native single-turn evaluations, precomputed scores and row callbacks. Each valid row can produce one hosted receipt. A human disposition can be verified later using the checkpoint.
+
+**Verification.** The two requested integration suites passed 47 tests (36 Ragas, 11 LangSmith). Both the adapter and the exact five README lines passed mypy. In a separate environment installed from the extra, Ragas 0.4.4 ran the README ExactMatch example, native async evaluation on a Hugging Face Dataset and real row callbacks with mocked JM. A clean process imported GAE and the adapter with Ragas absent and the hosted dependencies blocked. The extra includes the hosted HTTP and Pydantic dependencies and file locking. The package version is 0.11.2 and its bundled hosted SDK reports 0.9.2.
+
+**Function-by-function review.** Read all 30 authored function bodies, including the nested callback methods. Checked variable binding, call signatures, error exits, shared mutable data and checkpoint ordering against the installed wheel, hosted SDK and tests.
+
+| Functions | Review result |
+| --- | --- |
+| `_digest`, `_write`, `_lock`, `_read` | Canonical JSON supplies deterministic digest inputs. Strict JSON writes flush and sync a same-directory temporary file before replacement. File locks serialize writers. An injected replacement failure preserved the readable prior version and removed the temporary file. Read/lock errors propagate. |
+| `_retryable` | Transport errors and HTTP 408, 429 and 5xx are distinguishable from terminal API responses. Mock HTTP exercised three real SDK wire attempts and Retry-After handling. |
+| `_native`, `_subset` | Compared imports, options, mode suffixes and HF column conversion to the released runner. Both dataset forms preserve input ordering during selection. Invalid metrics, duplicate emitted names and unsupported sample types fail before native evaluation or scoring. |
+| Adapter `__init__`, `_client`, `close`, `__enter__`, `__exit__` | Validated selector exclusivity, UUID parsing, pagination, unique match and cycle detection. One owned client supplies the space axes and closes on lookup failure or context exit. Client operations and closure share an RLock. |
+| `jev_summary`, `_own_metrics` | JEV returns the space delta unchanged and propagates read errors. A separate short-held lock tracks metric instance ownership and releases it in a finally block. |
+| `_open`, `_prepare` | Checkpoint version, identity, row order, dataset and configuration are validated before reuse. Each pending row must supply a complete vector in one category. Invalid numeric values have explicit diagnostics and JSON-safe raw values. Valid zeros survive. Entity and run tags have separate scopes. |
+| `_verify_row`, `verify` | Checked saved receipt lookup, space, action, original factors, stable evidence and aware observation time against the SDK. Intents precede dispatch. Stored results support repeat verification. A recovered retry clears the previous failure. |
+| `_commit`, `ingest` | Cardinality precedes issuance. Precomputed scores for saved receipts are validated under the writer lock. Prepared payloads and keys precede dispatch and survive lost responses. Receipt persistence precedes verification. Systemic failures stop the dispatch loop. Concurrent completions and completed-run replays were tested. |
+| `_evaluation`, `evaluate`, `aevaluate`, `resume` | Reviewed dataset/configuration fingerprints, ordered subset selection, keyword forwarding, native object retention and exception propagation. Async native evaluation runs on the caller's loop. Blocking work uses the executor. Cancellation drains an in-flight write and leaves later rows resumable. No synchronous lock spans an await. |
+| `as_callback`, collector `__init__`, `on_chain_start`, `on_chain_end`, `on_chain_error`, `finish` (`drain` alias) | The collector lazily imports LangChain, binds one run, correlates UUIDs with indices and buffers under its own lock. Nested spans and duplicate endings cannot issue decisions. Row errors retain the exception type. Finish snapshots input order before entering the shared issuance path. |
+
+**Operating limits.** Vary `config_id` when provider or rubric settings change and use separate metric instances for concurrent evaluations. The smoke used mocked JM and made no live authenticated score or verify requests. Ragas 0.4.4 deprecates its legacy metric import. Precomputed ingest remains available for experiment-based callers.
+
+## Post-Ragas integration sweep · 2027-01-02
+
+The 500-row adapter-to-SQLite test found 48 HTTP 422 responses from generated references. New checkpoints use an alphabetic representation for the SDK's digests and retain the original idempotency scope. Existing checkpoints preserve prepared requests across retries. JM pairs old and new entity tags. New receipts can carry a final row-count summary when all inputs are accounted for. Invalid metrics remain in the checkpoint with their reasons. The service can report repaired or partially successful runs without inventing counts for unknown outcomes.
+
+Validated 37 Ragas tests and 11 LangSmith tests, explicit verification through the hosted service, independent concurrent writers and a 500-row export. Adapter mypy passed. The callback rejects a scalar row-ID string, optional run identifiers are validated, and the async cancellation test now coordinates through the event loop. Reviewed the issuance, replay, count-reporting and error paths against the real SDK and existing checkpoint contract.
+
+Prepared and built the local 0.11.3 wheel. Its metadata declares Ragas 0.4.4. Installed the wheel into an isolated target and ran the README and all ten guide examples using real Ragas and fixture JM. Public 0.11.2 omits this extra. Publication remains a separate release step. [Published metadata](https://pypi.org/project/graph-attention-engine/0.11.2/).
+
+The full cross-repository findings and visual review are in the [JM session log](../../jm-service/docs/session_state.md) and [screenshot and test inventory](../../jm-service/docs/quality/ragas-sweep/README.md).

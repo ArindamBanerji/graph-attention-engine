@@ -62,6 +62,21 @@ class JMClient:
     def close(self) -> None:
         self._http.close()
 
+    def resolve_agent_space(self, agent_id: UUID | str) -> UUID:
+        """Resolve the active space before scoring a versioned eval agent."""
+        agent = _uuid(agent_id, "agent_id")
+        return UUID(self._http.request("GET", f"/v1/eval-agents/{agent}/space")["space_id"])
+
+    def create_task(self, space_id: UUID | str, name: str, *, agent_id: UUID | str | None = None,
+                    task_id: UUID | str | None = None, expected_steps: int | None = None) -> UUID:
+        space = _uuid(space_id, "space_id")
+        body: dict[str, Any] = {"name": _name(name, "name"), "task_id": _uuid(task_id or uuid4(), "task_id")}
+        if agent_id is not None:
+            body["agent_id"] = _uuid(agent_id, "agent_id")
+        if expected_steps is not None:
+            body["expected_steps"] = expected_steps
+        return UUID(self._http.request("POST", f"/v1/spaces/{space}/tasks", json=body)["id"])
+
     def __enter__(self) -> JMClient:
         return self
 
@@ -98,7 +113,7 @@ class JMClient:
 
     def score(self, space_id: UUID | str, category: str, factors: Mapping[str, float],
               reference: Reference | Mapping[str, Any], *,
-              idempotency_key: UUID | str | None = None) -> Score:
+              idempotency_key: UUID | str | None = None, task_id: UUID | str | None = None) -> Score:
         space = _uuid(space_id, "space_id")
         try:
             ref = Reference.model_validate(reference)
@@ -107,13 +122,15 @@ class JMClient:
         key = str(uuid4()) if idempotency_key is None else _uuid(idempotency_key, "idempotency_key")
         body = {"reference": ref.model_dump(mode="json"), "category": _name(category, "category"),
                 "factors": _factors(factors)}
+        if task_id is not None:
+            body["task_id"] = _uuid(task_id, "task_id")
         return Score.model_validate(self._http.request("POST", f"/v1/spaces/{space}/score",
                                                      json=body, idempotency_key=key))
 
     def verify(self, space_id: UUID | str, receipt_id: UUID | str, evidence_id: str,
                observed_at: datetime, executed_action: str, *,
                signed_evidence: Mapping[str, Any] | None = None,
-               factors: Mapping[str, float] | None = None) -> Verification:
+               factors: Mapping[str, float] | None = None, task_id: UUID | str | None = None) -> Verification:
         space = _uuid(space_id, "space_id")
         receipt = _uuid(receipt_id, "receipt_id")
         if not isinstance(observed_at, datetime) or observed_at.tzinfo is None or observed_at.utcoffset() is None:
@@ -121,6 +138,8 @@ class JMClient:
         body: dict[str, Any] = {"receipt_id": receipt, "evidence_id": _name(evidence_id, "evidence_id"),
                                 "observed_at": observed_at.isoformat(),
                                 "executed_action": _name(executed_action, "executed_action")}
+        if task_id is not None:
+            body["task_id"] = _uuid(task_id, "task_id")
         if signed_evidence is not None:
             if not isinstance(signed_evidence, Mapping):
                 raise _invalid("signed_evidence must be a mapping")

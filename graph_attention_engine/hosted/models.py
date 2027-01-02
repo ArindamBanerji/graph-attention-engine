@@ -44,6 +44,7 @@ class Ranked(Wire):
 
 
 class Score(Wire):
+    task_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     receipt_id: UUID
     action: Name
     ranked: list[Ranked]
